@@ -1,0 +1,24 @@
+{
+    "default": {
+        "algorithm": "token_bucket",
+        "capacity": 5,
+        "refill_rate": 1
+    },
+    "routes": {
+        "/products": {
+            "algorithm": "token_bucket",
+            "capacity": 10,
+            "refill_rate": 2
+        },
+        "/login": {
+            "algorithm": "sliding_window",
+            "limit": 5,
+            "window_size": 60
+        },
+        "/search": {
+            "algorithm": "fixed_window",
+            "limit": 30,
+            "window_size": 60
+        }
+    }
+}

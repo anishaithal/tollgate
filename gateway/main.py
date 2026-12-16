@@ -1,0 +1,196 @@
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response
+from contextlib import asynccontextmanager
+from redis.asyncio import Redis
+import json
+from pathlib import Path
+from gateway.limiters.policy_manager import PolicyManager
+CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
+import httpx
+import time
+import logging
+from gateway.client_identity import load_api_keys, identify_client
+from gateway.request_logger import init_db, log_request
+
+logger = logging.getLogger(__name__)
+
+
+BACKEND_URL = "http://127.0.0.1:8001"
+
+HOP_BY_HOP_HEADERS = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+}
+
+
+def filter_headers(headers):
+    excluded = HOP_BY_HOP_HEADERS.copy()
+
+    for name in headers.get("connection", "").split(","):
+        if name.strip():
+            excluded.add(name.strip().lower())
+
+    return [
+        (key, value)
+        for key, value in headers.items()
+        if key.lower() not in excluded
+        and key.lower() not in {
+            "host",
+            "content-length",
+            "x-api-key"
+        }
+    ]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    with open(CONFIG_PATH) as file:
+        config = json.load(file)
+
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(5.0)
+    ) as client:
+
+        redis = Redis(
+            host="localhost",
+            port=6379,
+            decode_responses=True
+        )
+
+        try:
+            await redis.ping()
+
+            app.state.http_client = client
+
+            app.state.policy_manager = PolicyManager(redis, config)
+            print("Default policy:", config["default"]["algorithm"])
+            
+
+            for path, policy in config["routes"].items():
+                print(f"Route: {path} | Algorithm: {policy['algorithm']}")
+            app.state.api_keys = load_api_keys()
+            await init_db()
+            yield
+
+        finally:
+            await redis.aclose()
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.api_route(
+    "/{path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"]
+)
+async def gateway(path: str, request: Request):
+
+    start_time = time.perf_counter()
+
+    client_id = "unknown"
+    status_code = 500
+    allowed = None
+
+    try:
+
+        client_id = identify_client(
+            request,
+            request.app.state.api_keys
+        )
+
+        result = await request.app.state.policy_manager.allow_request(
+            request.url.path,
+            client_id
+        )
+
+        allowed = result.allowed
+
+        headers = {
+            "X-RateLimit-Limit": str(result.limit),
+            "X-RateLimit-Remaining": str(result.remaining)
+        }
+
+        if not result.allowed:
+
+            headers["Retry-After"] = str(result.retry_after)
+
+            raise HTTPException(
+                status_code=429,
+                detail="Rate limit exceeded. Try again later.",
+                headers=headers
+            )
+
+        response = await forward_request(
+            f"/{path}", request
+        )
+
+        response.headers.update(headers)
+
+        status_code = response.status_code
+
+        return response
+
+    except HTTPException as exc:
+
+        status_code = exc.status_code
+
+        raise
+
+    finally:
+
+        latency_ms = (
+            time.perf_counter() - start_time
+        ) * 1000
+
+        try:
+
+            await log_request(
+                client_id=client_id,
+                method=request.method,
+                path=request.url.path,
+                status_code=status_code,
+                allowed=allowed,
+                latency_ms=latency_ms
+            )
+
+        except Exception:
+
+            logger.exception("Failed to save request log")
+
+async def forward_request(path: str, request: Request):
+    try:
+        client = request.app.state.http_client
+
+        response = await client.request(
+            method=request.method,
+            url=f"{BACKEND_URL}{path}",
+            params=request.query_params,
+            content=await request.body(),
+            headers=filter_headers(request.headers)
+        )
+
+        response_headers = filter_headers(response.headers)
+
+        return Response(
+            content=response.content,
+            status_code=response.status_code,
+            headers=dict(response_headers)
+        )
+
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="Backend request timed out"
+        )
+
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=502,
+            detail="Backend service unavailable"
+        )

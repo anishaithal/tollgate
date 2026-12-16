@@ -1,0 +1,20 @@
+# Secrets — real API keys live here; .env.example is the committed template
+.env
+
+# Virtual environment
+venv/
+.venv/
+
+# Runtime data — request logs are generated, not source code
+*.db
+*.db-wal
+*.db-shm
+
+# Python / tool caches
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editor and OS files
+.vscode/
+.DS_Store
