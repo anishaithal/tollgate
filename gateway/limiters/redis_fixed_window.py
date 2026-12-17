@@ -46,7 +46,8 @@ redis.call(
     math.ceil((window_end - now) * 1000)
 )
 
-return {allowed, limit - count, retry_after}
+-- count can exceed limit if the limit was lowered while a window was open
+return {allowed, math.max(0, limit - count), retry_after}
 """
 
 

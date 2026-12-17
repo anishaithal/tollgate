@@ -6,6 +6,7 @@ real Redis, so they catch bugs at the boundaries between those pieces
 (wrong algorithm chosen, wrong limits applied, wrong Redis keys).
 """
 
+import copy
 import uuid
 
 import pytest
@@ -216,3 +217,152 @@ async def test_unconfigured_routes_share_one_default_budget(
     # A *different* unconfigured path is already rejected.
     result = await manager.allow_request("/unconfigured-b", client_id)
     assert result.allowed is False
+
+
+# --- Invalid configuration ---------------------------------------------------
+#
+# PolicyManager builds every limiter in __init__, which runs inside the
+# gateway's lifespan. So a bad config must raise *here*: the gateway then
+# refuses to start, instead of starting and failing on the first request.
+
+
+def config_with_login_policy(policy: dict) -> dict:
+    """A copy of TEST_CONFIG with /login's policy replaced."""
+    config = copy.deepcopy(TEST_CONFIG)
+    config["routes"]["/login"] = policy
+    return config
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad_policy, expected_error",
+    [
+        # Unknown algorithm name (e.g. a typo)
+        ({"algorithm": "leaky_bucket", "limit": 5, "window_size": 60},
+         ValueError),
+        # No algorithm at all
+        ({"limit": 5, "window_size": 60}, KeyError),
+        # Required field missing for the chosen algorithm
+        ({"algorithm": "sliding_window", "limit": 5}, KeyError),
+        ({"algorithm": "token_bucket", "capacity": 5}, KeyError),
+        # Values that make no sense
+        ({"algorithm": "sliding_window", "limit": 0, "window_size": 60},
+         ValueError),
+        ({"algorithm": "token_bucket", "capacity": 5, "refill_rate": -1},
+         ValueError),
+        # Wrong type (a string where a number belongs)
+        ({"algorithm": "fixed_window", "limit": "5", "window_size": 60},
+         TypeError),
+    ],
+)
+async def test_invalid_route_policy_fails_at_startup(
+    redis_client, bad_policy, expected_error
+):
+    with pytest.raises(expected_error):
+        PolicyManager(redis_client, config_with_login_policy(bad_policy))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing_section", ["default", "routes"])
+async def test_config_missing_top_level_section_fails_at_startup(
+    redis_client, missing_section
+):
+    config = copy.deepcopy(TEST_CONFIG)
+    del config[missing_section]
+
+    with pytest.raises(KeyError):
+        PolicyManager(redis_client, config)
+
+
+# --- Changing configuration --------------------------------------------------
+#
+# Config is read once at startup, so "changing config" means restarting the
+# gateway with a new file. Redis state survives that restart, which is what
+# these tests simulate: a second PolicyManager over the same Redis keys.
+
+
+@pytest.mark.asyncio
+async def test_changed_limit_changes_behaviour(redis_client, client_id):
+    config = config_with_login_policy(
+        {"algorithm": "sliding_window", "limit": 2, "window_size": 3600}
+    )
+    manager = PolicyManager(redis_client, config)
+
+    assert (await manager.allow_request("/login", client_id)).allowed is True
+    assert (await manager.allow_request("/login", client_id)).allowed is True
+    assert (await manager.allow_request("/login", client_id)).allowed is False
+
+
+@pytest.mark.asyncio
+async def test_new_route_gets_its_own_budget(redis_client, client_id):
+    config = copy.deepcopy(TEST_CONFIG)
+    config["routes"]["/orders"] = {
+        "algorithm": "fixed_window",
+        "limit": 2,
+        "window_size": 3600,
+    }
+    manager = PolicyManager(redis_client, config)
+
+    # Uses its own limit of 2, not the default of 5.
+    result = await manager.allow_request("/orders", client_id)
+    assert isinstance(manager.route_limiters["/orders"], RedisFixedWindow)
+    assert result.limit == 2
+
+
+@pytest.mark.asyncio
+async def test_lowered_token_bucket_capacity_applies_to_existing_client(
+    redis_client, client_id
+):
+    old = PolicyManager(redis_client, TEST_CONFIG)   # /products capacity 10
+    await old.allow_request("/products", client_id)  # 9 tokens stored
+
+    config = copy.deepcopy(TEST_CONFIG)
+    config["routes"]["/products"]["capacity"] = 3
+    new = PolicyManager(redis_client, config)
+
+    # Stored 9 tokens must be clamped to the new capacity of 3.
+    result = await new.allow_request("/products", client_id)
+    assert result.allowed is True
+    assert result.limit == 3
+    assert result.remaining == 2
+
+
+@pytest.mark.asyncio
+async def test_lowered_fixed_window_limit_applies_to_existing_client(
+    redis_client, client_id
+):
+    old = PolicyManager(redis_client, TEST_CONFIG)   # /search limit 30
+    for _ in range(10):
+        await old.allow_request("/search", client_id)  # count = 10
+
+    config = copy.deepcopy(TEST_CONFIG)
+    config["routes"]["/search"]["limit"] = 5
+    new = PolicyManager(redis_client, config)
+
+    # Already over the new limit, so rejected straight away.
+    result = await new.allow_request("/search", client_id)
+    assert result.allowed is False
+    assert result.limit == 5
+    assert result.remaining == 0   # never negative
+
+
+@pytest.mark.asyncio
+async def test_changing_algorithm_starts_client_with_fresh_state(
+    redis_client, client_id
+):
+    old = PolicyManager(redis_client, TEST_CONFIG)   # /login sliding window
+    for _ in range(5):
+        await old.allow_request("/login", client_id)
+    assert (await old.allow_request("/login", client_id)).allowed is False
+
+    new = PolicyManager(
+        redis_client,
+        config_with_login_policy(
+            {"algorithm": "fixed_window", "limit": 5, "window_size": 3600}
+        ),
+    )
+
+    # Different algorithm -> different key prefix -> old state not seen.
+    result = await new.allow_request("/login", client_id)
+    assert result.allowed is True
+    assert result.remaining == 4
