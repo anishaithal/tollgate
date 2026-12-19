@@ -112,7 +112,6 @@ def test_valid_key_identifies_its_client(key, expected_client):
     "bad_key",
     [
         "wrong-key",
-        "",
         KEY_A + " ",          # near miss: trailing space
         HASH_A,               # sending the stored hash must not work
     ],
@@ -124,4 +123,24 @@ def test_invalid_key_is_rejected_with_401(bad_key):
         identify_client(request, API_KEYS)
 
     assert error.value.status_code == 401
+    assert error.value.detail == "Invalid API key"
+    assert error.value.headers == {"WWW-Authenticate": "APIKey"}
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},                         # no X-API-Key header at all
+        {"X-API-Key": ""},          # header present but empty
+        {"Authorization": KEY_A},   # valid key, but in the wrong header
+    ],
+)
+def test_missing_key_is_rejected_with_401(headers):
+    request = make_request(headers)
+
+    with pytest.raises(HTTPException) as error:
+        identify_client(request, API_KEYS)
+
+    assert error.value.status_code == 401
+    assert error.value.detail == "Missing API key"
     assert error.value.headers == {"WWW-Authenticate": "APIKey"}

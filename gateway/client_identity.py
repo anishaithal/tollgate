@@ -79,23 +79,31 @@ def load_api_keys() -> dict[str, str]:
     return parse_api_key_hashes(os.getenv(API_KEY_HASHES_ENV, ""))
 
 
-def identify_client(request: Request, api_keys: dict) -> str:
+def _unauthorized(detail: str) -> HTTPException:
+    # WWW-Authenticate tells the client *how* to authenticate (RFC 9110).
+    return HTTPException(
+        status_code=401,
+        detail=detail,
+        headers={"WWW-Authenticate": "APIKey"}
+    )
 
+
+def identify_client(request: Request, api_keys: dict) -> str:
+    """
+    Return "api:<client_name>" for a valid key, otherwise raise 401.
+    Every route requires a key: there is no anonymous access.
+    """
     api_key = request.headers.get("X-API-Key")
 
-    if api_key is None:
-        ip = request.client.host if request.client else "unknown"
-        return f"ip:{ip}"
+    # Header absent, or present but empty ("X-API-Key:").
+    if not api_key:
+        raise _unauthorized("Missing API key")
 
     # Hash the presented key and look the hash up. We never store or
     # compare plaintext keys.
     client_name = api_keys.get(hash_api_key(api_key))
 
     if client_name is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid API key",
-            headers={"WWW-Authenticate": "APIKey"}
-        )
+        raise _unauthorized("Invalid API key")
 
     return f"api:{client_name}"
