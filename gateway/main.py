@@ -10,6 +10,7 @@ import httpx
 import time
 import logging
 from gateway.client_identity import load_api_keys, identify_client
+from gateway.auth_guard import AuthFailureGuard
 from gateway.request_logger import init_db, log_request
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,11 @@ async def lifespan(app: FastAPI):
             for path, policy in config["routes"].items():
                 print(f"Route: {path} | Algorithm: {policy['algorithm']}")
             app.state.api_keys = load_api_keys()
+            app.state.auth_guard = AuthFailureGuard(
+                redis,
+                max_failures=config["auth"]["max_failures"],
+                window_size=config["auth"]["window_size"]
+            )
             await init_db()
             yield
 
@@ -99,10 +105,32 @@ async def gateway(path: str, request: Request):
 
     try:
 
-        client_id = identify_client(
-            request,
-            request.app.state.api_keys
-        )
+        ip = request.client.host if request.client else "unknown"
+
+        # Until authenticated, log the request under its IP address.
+        client_id = f"ip:{ip}"
+
+        auth_guard = request.app.state.auth_guard
+
+        # Brute-force protection: an IP with too many failed keys is
+        # refused before its key is even checked.
+        retry_after = await auth_guard.blocked_for(ip)
+
+        if retry_after:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed authentication attempts.",
+                headers={"Retry-After": str(retry_after)}
+            )
+
+        try:
+            client_id = identify_client(
+                request,
+                request.app.state.api_keys
+            )
+        except HTTPException:
+            await auth_guard.record_failure(ip)
+            raise
 
         result = await request.app.state.policy_manager.allow_request(
             request.url.path,

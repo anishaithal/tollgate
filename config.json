@@ -1,4 +1,8 @@
 {
+    "auth": {
+        "max_failures": 10,
+        "window_size": 300
+    },
     "default": {
         "algorithm": "token_bucket",
         "capacity": 5,
