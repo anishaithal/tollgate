@@ -18,3 +18,7 @@ __pycache__/
 # Editor and OS files
 .vscode/
 .DS_Store
+
+# Any other env files (e.g. .env.client with plaintext client keys)
+.env.*
+!.env.example

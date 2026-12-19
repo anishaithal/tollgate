@@ -1,26 +1,82 @@
+import hashlib
 import os
-import secrets
+import re
 
 from dotenv import load_dotenv
 from fastapi import Request, HTTPException
 
 
-def load_api_keys():
+API_KEY_HASHES_ENV = "API_KEY_HASHES"
+
+# Client names end up in Redis keys and logs, so keep them simple.
+_CLIENT_NAME = re.compile(r"[A-Za-z0-9_-]+")
+
+# A SHA-256 digest written as hex is exactly 64 characters, 0-9 / a-f.
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+
+def hash_api_key(api_key: str) -> str:
+    """SHA-256 of the key, as lowercase hex. Used both at startup and per request."""
+    return hashlib.sha256(api_key.encode()).hexdigest()
+
+
+def parse_api_key_hashes(raw: str) -> dict[str, str]:
+    """
+    Turn "client_a:<hash>,client_b:<hash>" into {hash: client_name}.
+
+    Raises ValueError on anything suspicious, so a bad config stops the
+    gateway at startup. Error messages never echo the hash field, in case
+    someone pasted a plaintext key there by mistake.
+    """
+    if not raw or not raw.strip():
+        raise ValueError(f"{API_KEY_HASHES_ENV} is empty or not set")
+
+    hash_to_client: dict[str, str] = {}
+    seen_clients: set[str] = set()
+
+    for position, entry in enumerate(raw.split(","), start=1):
+        client, separator, key_hash = entry.strip().partition(":")
+        client = client.strip()
+        key_hash = key_hash.strip().lower()
+
+        if not separator or not client:
+            raise ValueError(
+                f"{API_KEY_HASHES_ENV} entry #{position} is malformed: "
+                "expected client_name:sha256_hash"
+            )
+
+        if not _CLIENT_NAME.fullmatch(client):
+            raise ValueError(
+                f"{API_KEY_HASHES_ENV} entry #{position}: client name may "
+                "only contain letters, digits, '_' and '-'"
+            )
+
+        if not _SHA256_HEX.fullmatch(key_hash):
+            raise ValueError(
+                f"Client {client!r}: key hash must be a 64-character "
+                "SHA-256 hex digest (store the hash, not the key)"
+            )
+
+        if client in seen_clients:
+            raise ValueError(f"Duplicate client name {client!r}")
+
+        if key_hash in hash_to_client:
+            raise ValueError(
+                f"Client {client!r} has the same key as "
+                f"{hash_to_client[key_hash]!r}"
+            )
+
+        seen_clients.add(client)
+        hash_to_client[key_hash] = client
+
+    return hash_to_client
+
+
+def load_api_keys() -> dict[str, str]:
+    """Read API_KEY_HASHES from the environment (or .env) at startup."""
     load_dotenv()
 
-    key_a = os.getenv("CLIENT_A_API_KEY")
-    key_b = os.getenv("CLIENT_B_API_KEY")
-
-    if not key_a or not key_b:
-        raise ValueError("API keys are missing")
-
-    if key_a == key_b:
-        raise ValueError("API keys must be different")
-
-    return {
-        key_a: "client_a",
-        key_b: "client_b"
-    }
+    return parse_api_key_hashes(os.getenv(API_KEY_HASHES_ENV, ""))
 
 
 def identify_client(request: Request, api_keys: dict) -> str:
@@ -31,16 +87,15 @@ def identify_client(request: Request, api_keys: dict) -> str:
         ip = request.client.host if request.client else "unknown"
         return f"ip:{ip}"
 
-    for valid_key, client_id in api_keys.items():
+    # Hash the presented key and look the hash up. We never store or
+    # compare plaintext keys.
+    client_name = api_keys.get(hash_api_key(api_key))
 
-        if secrets.compare_digest(
-            api_key.encode(),
-            valid_key.encode()
-        ):
-            return f"api:{client_id}"
+    if client_name is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid API key",
+            headers={"WWW-Authenticate": "APIKey"}
+        )
 
-    raise HTTPException(
-        status_code=401,
-        detail="Invalid API key",
-        headers={"WWW-Authenticate": "APIKey"}
-    )
+    return f"api:{client_name}"
