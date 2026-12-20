@@ -1,0 +1,7 @@
+date: 2026-12-20T20:44:12Z
+users: 50, duration: 60s, spawn rate: 50/s
+machine: Apple M5, 10 logical CPUs, 16 GB RAM
+os: Darwin 27.2.0
+python: Python 3.15.2, locust 2.48.0
+redis: redis_version:8.10.3
+servers: gateway 2 uvicorn worker(s), backend 1 worker; Locust, gateway, backend and Redis all on this one machine

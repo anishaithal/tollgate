@@ -1,0 +1,12 @@
+### w1 r1  TIME_WAIT before: 0  20:02:24
+exit 0 TIME_WAIT after: 101
+### w2 r1  TIME_WAIT before: 101  20:05:47
+exit 0 TIME_WAIT after: 105
+### w4 r1  TIME_WAIT before: 104  20:09:09
+exit 0 TIME_WAIT after: 102
+### w4 r2  TIME_WAIT before: 101  20:12:32
+exit 0 TIME_WAIT after: 105
+### w2 r2  TIME_WAIT before: 104  20:15:55
+exit 0 TIME_WAIT after: 104
+### w1 r2  TIME_WAIT before: 104  20:19:18
+exit 0 TIME_WAIT after: 105

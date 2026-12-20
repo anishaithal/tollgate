@@ -65,12 +65,25 @@ class LogEntry:
 
 
 class RequestLogWriter:
+    """
+    batch_size is a cap, not a target: the writer takes whatever is already
+    queued, up to batch_size, so at low traffic batches stay small.
+
+    Why 1000: every batch costs a few trips through the event loop (queue
+    get, then INSERT and COMMIT on aiosqlite's thread). When the loop is
+    saturated with requests those trips slow down, so the rows written per
+    trip decide whether the writer keeps up. With 2-4 uvicorn workers at
+    ~10k rejected requests/s, a cap of 100 let the queue fill and drop up
+    to 30,125 entries in a 60 s run; 1000 dropped none. SQLite itself was
+    not the limit (4 processes wrote ~280k rows/s at a cap of 100). See
+    docs/load_test_results.md.
+    """
 
     def __init__(
         self,
         db_path: str | Path | None = None,
         max_queue_size: int = 10_000,
-        batch_size: int = 100,
+        batch_size: int = 1000,
     ):
         if max_queue_size <= 0:
             raise ValueError("max_queue_size must be positive")

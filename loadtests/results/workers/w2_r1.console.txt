@@ -1,0 +1,76 @@
+date: 2026-12-20T20:34:04Z
+users: 50, duration: 60s, spawn rate: 50/s
+machine: Apple M5, 10 logical CPUs, 16 GB RAM
+os: Darwin 27.2.0
+python: Python 3.15.2, locust 2.48.0
+redis: redis_version:8.10.3
+servers: gateway 2 uvicorn worker(s), backend 1 worker; Locust, gateway, backend and Redis all on this one machine
+=== baseline
+[2026-12-21 02:04:05,346] Anishs-MacBook-Air/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-21 02:04:05,347] Anishs-MacBook-Air/INFO/locust.main: Run time limit set to 60 seconds
+[2026-12-21 02:04:05,348] Anishs-MacBook-Air/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
+[2026-12-21 02:04:05,348] Anishs-MacBook-Air/INFO/locust.runners: All users spawned: {"BackendUser": 50} (50 total users)
+[2026-12-21 02:05:05,258] Anishs-MacBook-Air/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-21 02:05:05,271] Anishs-MacBook-Air/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      /products                                                                     607488     0(0.00%) |      4       2      15      5 | 10138.23        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                    607488     0(0.00%) |      4       2      15      5 | 10138.23        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      /products                                                                               5      5      5      5      6      6      6      7     11     13     15 607488
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                              5      5      5      5      6      6      6      7     11     13     15 607488
+
+=== gateway_allowed
+[2026-12-21 02:05:05,782] Anishs-MacBook-Air/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-21 02:05:05,783] Anishs-MacBook-Air/INFO/locust.main: Run time limit set to 60 seconds
+[2026-12-21 02:05:05,783] Anishs-MacBook-Air/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
+[2026-12-21 02:05:05,784] Anishs-MacBook-Air/INFO/locust.runners: All users spawned: {"GatewayUser": 50} (50 total users)
+[2026-12-21 02:06:05,692] Anishs-MacBook-Air/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-21 02:06:05,708] Anishs-MacBook-Air/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      /products                                                                      77994     0(0.00%) |     38      11     303     30 | 1301.60        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                     77994     0(0.00%) |     38      11     303     30 | 1301.60        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      /products                                                                              30     40     48     54     72     89    110    130    190    240    300  77994
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                             30     40     48     54     72     89    110    130    190    240    300  77994
+
+status_code|count
+200|78032
+first|last request
+2026-12-20T20:35:05.805080+00:00|2026-12-20T20:36:05.716800+00:00
+=== gateway_enforced
+[2026-12-21 02:06:06,623] Anishs-MacBook-Air/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-21 02:06:06,624] Anishs-MacBook-Air/INFO/locust.main: Run time limit set to 60 seconds
+[2026-12-21 02:06:06,624] Anishs-MacBook-Air/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
+[2026-12-21 02:06:06,625] Anishs-MacBook-Air/INFO/locust.runners: All users spawned: {"GatewayUser": 50} (50 total users)
+[2026-12-21 02:07:06,535] Anishs-MacBook-Air/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-21 02:07:06,552] Anishs-MacBook-Air/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      /products                                                                     424500     0(0.00%) |      7       1      36      7 | 7083.97        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                    424500     0(0.00%) |      7       1      36      7 | 7083.97        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      /products                                                                               7      8      8      9      9     10     10     11     19     23     36 424500
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                              7      8      8      9      9     10     10     11     19     23     36 424500
+
+status_code|count
+200|129
+429|424371
+first|last request
+2026-12-20T20:36:06.646974+00:00|2026-12-20T20:37:06.540057+00:00
