@@ -1,0 +1,5 @@
+# Tests and load testing (not needed to run the gateway).
+-r requirements.txt
+locust==2.48.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
