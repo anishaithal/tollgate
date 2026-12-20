@@ -109,23 +109,12 @@ def _create_old_schema(db_path):
         """)
 
 
-# Known bug, fixed in the next step: init_db switches to WAL before setting
-# busy_timeout, so a worker that loses the race for the lock fails at once
-# with "database is locked" instead of waiting. Not strict, because a run
-# where no two workers collide passes by luck.
-STARTUP_RACE = pytest.mark.xfail(
-    reason="init_db sets journal_mode=WAL before busy_timeout",
-    strict=False,
-)
-
-
 def _errors(outcomes):
     return [detail for status, detail in outcomes if status == "error"]
 
 
 # --- tests ---
 
-@STARTUP_RACE
 @pytest.mark.parametrize("attempt", range(5))
 def test_workers_can_initialise_a_new_database_together(tmp_path, attempt):
     db_path = str(tmp_path / "logs.db")
@@ -137,7 +126,6 @@ def test_workers_can_initialise_a_new_database_together(tmp_path, attempt):
         assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
 
-@STARTUP_RACE
 @pytest.mark.parametrize("attempt", range(5))
 def test_workers_can_migrate_an_old_database_together(tmp_path, attempt):
     db_path = str(tmp_path / "logs.db")

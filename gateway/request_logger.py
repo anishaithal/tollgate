@@ -1,4 +1,7 @@
+import asyncio
 import os
+import random
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -11,6 +14,10 @@ DEFAULT_DB_PATH = (
 )
 
 LOG_DB_PATH_ENV = "LOG_DB_PATH"
+
+# init_db retries when several workers start at once (see init_db).
+INIT_ATTEMPTS = 10
+INIT_BACKOFF_SECONDS = 0.05
 
 
 def resolve_db_path(db_path: str | Path | None = None) -> Path:
@@ -28,13 +35,41 @@ def resolve_db_path(db_path: str | Path | None = None) -> Path:
 async def init_db(db_path: str | Path | None = None):
     """
     Create the table and indexes if missing, and upgrade older databases
-    in place. Safe to run on every startup.
-    """
-    async with aiosqlite.connect(resolve_db_path(db_path)) as db:
+    in place. Safe to run on every startup, including from several worker
+    processes at the same moment (uvicorn --workers).
 
-        await db.execute("PRAGMA journal_mode=WAL")
+    Why the retry: when workers race to switch a new database to WAL, each
+    holds a shared lock while waiting for an exclusive one. Waiting could
+    deadlock, so SQLite fails the loser immediately with "database is
+    locked" and busy_timeout never applies. The cure is to let go of the
+    locks (close the connection) and start again, after a short random
+    pause so the workers do not collide in step.
+    """
+    path = resolve_db_path(db_path)
+
+    for attempt in range(1, INIT_ATTEMPTS + 1):
+        try:
+            await _init_db_once(path)
+            return
+        except sqlite3.OperationalError as exc:
+            locked = "locked" in str(exc) or "busy" in str(exc)
+            if not locked or attempt == INIT_ATTEMPTS:
+                raise
+            await asyncio.sleep(INIT_BACKOFF_SECONDS * attempt * random.uniform(0.5, 1.5))
+
+
+async def _init_db_once(path: Path):
+    async with aiosqlite.connect(path) as db:
 
         await db.execute("PRAGMA busy_timeout=5000")
+
+        # journal_mode cannot be changed inside a transaction.
+        await db.execute("PRAGMA journal_mode=WAL")
+
+        # One write transaction for all schema work, taken up front, so two
+        # workers cannot both see the policy column missing and both try
+        # to add it. The second waits, then finds the column present.
+        await db.execute("BEGIN IMMEDIATE")
 
         await db.execute("""
             CREATE TABLE IF NOT EXISTS request_logs (
