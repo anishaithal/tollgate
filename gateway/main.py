@@ -27,16 +27,30 @@ HOP_BY_HOP_HEADERS = {
 }
 
 
-def filter_headers(headers):
-    excluded = HOP_BY_HOP_HEADERS.copy()
+# httpx hands the gateway the backend body already decompressed, so the
+# original Content-Encoding no longer describes it.
+RESPONSE_ONLY_EXCLUDED = {"content-encoding"}
+
+
+def filter_headers(headers, extra_excluded=frozenset()):
+    excluded = HOP_BY_HOP_HEADERS | set(extra_excluded)
 
     for name in headers.get("connection", "").split(","):
         if name.strip():
             excluded.add(name.strip().lower())
 
+    # httpx.Headers.items() comma-joins repeated headers (two Set-Cookie
+    # lines become one, which breaks cookies); multi_items() keeps them
+    # separate. Starlette request headers already list each one.
+    pairs = (
+        headers.multi_items()
+        if isinstance(headers, httpx.Headers)
+        else headers.items()
+    )
+
     return [
         (key, value)
-        for key, value in headers.items()
+        for key, value in pairs
         if key.lower() not in excluded
         and key.lower() not in {
             "host",
@@ -224,13 +238,19 @@ async def forward_request(path: str, request: Request):
             headers=filter_headers(request.headers)
         )
 
-        response_headers = filter_headers(response.headers)
-
-        return Response(
+        proxied = Response(
             content=response.content,
-            status_code=response.status_code,
-            headers=dict(response_headers)
+            status_code=response.status_code
         )
+
+        # append, not a dict: repeated headers must stay separate lines.
+        # Content-Length is set by Response from the (decompressed) body.
+        for key, value in filter_headers(
+            response.headers, RESPONSE_ONLY_EXCLUDED
+        ):
+            proxied.headers.append(key, value)
+
+        return proxied
 
     except httpx.TimeoutException:
         raise HTTPException(

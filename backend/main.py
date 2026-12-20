@@ -59,3 +59,29 @@ async def headers_test(request: Request):
             "Cache-Control": "no-store"
         }
     )
+
+import gzip
+import json as _json
+from fastapi.responses import Response as RawResponse
+
+
+@app.get("/cookies")
+async def cookies():
+    # Two Set-Cookie headers: they must stay separate lines, since
+    # cookie values can contain commas and cannot be comma-joined.
+    response = JSONResponse(content={"cookies": 2})
+    response.set_cookie("session", "abc123", httponly=True)
+    response.set_cookie("theme", "dark")
+    return response
+
+
+@app.get("/gzip")
+async def gzipped():
+    # A compressed body, as a real backend would send to a client that
+    # accepts gzip.
+    body = gzip.compress(_json.dumps({"compressed": True}).encode())
+    return RawResponse(
+        content=body,
+        media_type="application/json",
+        headers={"Content-Encoding": "gzip"},
+    )

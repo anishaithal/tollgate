@@ -339,3 +339,27 @@ async def test_every_outcome_is_logged_with_client_and_policy(gateway):
         (alpha, "/products", 502, 1, "route:/products"),
     ]
     assert all(r["method"] == "GET" and r["latency_ms"] >= 0 for r in rows)
+
+
+# --- Response header fidelity --------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_repeated_response_headers_are_all_passed_back(gateway):
+    response = await gateway.get("/cookies")
+
+    set_cookies = response.headers.get_list("set-cookie")
+    assert len(set_cookies) == 2
+    assert any(c.startswith("session=abc123") for c in set_cookies)
+    assert any(c.startswith("theme=dark") for c in set_cookies)
+
+
+@pytest.mark.asyncio
+async def test_compressed_backend_response_is_readable_by_the_client(gateway):
+    # The gateway reads the body through httpx, which decompresses it. The
+    # client must not be told the body is gzip when it no longer is.
+    response = await gateway.get("/gzip")
+
+    assert response.status_code == 200
+    assert response.json() == {"compressed": True}
+    assert int(response.headers["content-length"]) == len(response.content)
