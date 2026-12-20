@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Runs the three load-test scenarios one after another and saves results.
 #
-#   loadtests/run_all.sh [users] [duration_seconds]
+#   loadtests/run_all.sh [users] [duration_seconds] [gateway_workers]
+#
+# gateway_workers (default 1) is passed to uvicorn --workers. Each worker
+# is a separate process with its own HTTP client, Redis connection and log
+# writer; rate limits stay shared because they live in Redis, and every
+# worker writes to the same SQLite log file.
 #
 # Scenarios:
 #   baseline          Locust -> backend directly
@@ -18,6 +23,7 @@ set -euo pipefail
 
 USERS="${1:-50}"
 DURATION="${2:-60}"
+WORKERS="${3:-1}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="$ROOT/venv/bin/python"
@@ -63,7 +69,7 @@ start_backend() {
 start_gateway() {
     RATE_LIMIT_CONFIG="$1" LOG_DB_PATH="$2" \
         "$PY" -m uvicorn gateway.main:app --port 8000 --log-level warning \
-        --no-access-log > /dev/null &
+        --no-access-log --workers "$WORKERS" > /dev/null &
     GATEWAY_PID=$!
     PIDS+=($GATEWAY_PID)
     wait_for_port 8000
@@ -71,6 +77,8 @@ start_gateway() {
 
 stop_gateway() {
     # SIGTERM = graceful shutdown, so the log writer flushes its queue.
+    # With --workers, uvicorn's supervisor passes it on to every worker
+    # and waits for them, so each worker's writer flushes too.
     kill -TERM "$GATEWAY_PID"
     wait "$GATEWAY_PID" 2>/dev/null || true
 }
@@ -105,8 +113,8 @@ record_outcomes() {
     echo "os: $(uname -sr)"
     echo "python: $("$PY" -V 2>&1), $("$PY" -m locust --version 2>&1 | cut -d' ' -f1-2)"
     echo "redis: $(redis-cli INFO server | grep redis_version | tr -d '\r')"
-    echo "servers: single uvicorn worker each; Locust, gateway, backend" \
-         "and Redis all on this one machine"
+    echo "servers: gateway $WORKERS uvicorn worker(s), backend 1 worker;" \
+         "Locust, gateway, backend and Redis all on this one machine"
 } | tee "$RESULTS/environment.txt"
 
 start_backend
