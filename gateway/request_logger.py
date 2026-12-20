@@ -1,16 +1,36 @@
-import aiosqlite
-from pathlib import Path
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 
-DB_PATH = (
+import aiosqlite
+
+
+DEFAULT_DB_PATH = (
     Path(__file__).resolve().parent.parent
     / "gateway_logs.db"
 )
 
+LOG_DB_PATH_ENV = "LOG_DB_PATH"
 
-async def init_db():
 
-    async with aiosqlite.connect(DB_PATH) as db:
+def resolve_db_path(db_path: str | Path | None = None) -> Path:
+    """
+    Where the log database lives, in order of priority:
+    an explicit argument (tests), the LOG_DB_PATH environment variable,
+    then gateway_logs.db in the project root.
+    """
+    if db_path is not None:
+        return Path(db_path)
+
+    return Path(os.getenv(LOG_DB_PATH_ENV) or DEFAULT_DB_PATH)
+
+
+async def init_db(db_path: str | Path | None = None):
+    """
+    Create the table and indexes if missing, and upgrade older databases
+    in place. Safe to run on every startup.
+    """
+    async with aiosqlite.connect(resolve_db_path(db_path)) as db:
 
         await db.execute("PRAGMA journal_mode=WAL")
 
@@ -25,24 +45,49 @@ async def init_db():
                 path TEXT NOT NULL,
                 status_code INTEGER NOT NULL,
                 allowed INTEGER,
-                latency_ms REAL NOT NULL
+                latency_ms REAL NOT NULL,
+                policy TEXT
             )
         """)
 
+        # Migration: databases created before the policy column existed.
+        # CREATE TABLE IF NOT EXISTS does not add columns to an old table.
+        async with db.execute("PRAGMA table_info(request_logs)") as cursor:
+            columns = {row[1] for row in await cursor.fetchall()}
+
+        if "policy" not in columns:
+            await db.execute(
+                "ALTER TABLE request_logs ADD COLUMN policy TEXT"
+            )
+
+        # "Recent traffic" and "what did client X do recently" queries.
+        await db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_request_logs_timestamp
+            ON request_logs (timestamp)
+        """)
+
+        await db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_request_logs_client_time
+            ON request_logs (client_id, timestamp)
+        """)
+
         await db.commit()
-        
+
+
 async def log_request(
     client_id: str,
     method: str,
     path: str,
     status_code: int,
     allowed: bool | None,
-    latency_ms: float
+    latency_ms: float,
+    policy: str | None = None,
+    db_path: str | Path | None = None
 ):
 
     timestamp = datetime.now(timezone.utc).isoformat()
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(resolve_db_path(db_path)) as db:
         await db.execute("PRAGMA busy_timeout=5000")
 
         await db.execute("""
@@ -53,9 +98,10 @@ async def log_request(
                 path,
                 status_code,
                 allowed,
-                latency_ms
+                latency_ms,
+                policy
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             timestamp,
             client_id,
@@ -63,7 +109,8 @@ async def log_request(
             path,
             status_code,
             allowed,
-            latency_ms
+            latency_ms,
+            policy
         ))
 
         await db.commit()
