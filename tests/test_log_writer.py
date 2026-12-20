@@ -12,7 +12,7 @@ import aiosqlite
 import pytest
 import pytest_asyncio
 
-from gateway.log_writer import LogEntry, RequestLogWriter
+from gateway.log_writer import MAX_BATCH_SIZE, LogEntry, RequestLogWriter
 
 
 @pytest.fixture
@@ -133,6 +133,27 @@ async def test_backlog_is_written_in_batches_of_at_most_batch_size(db_path):
     assert w.written == 250
 
 
+@pytest.mark.asyncio
+async def test_largest_batch_writes_every_row_in_order(db_path):
+    # A batch is one multi-row INSERT; the biggest allowed one must fit
+    # SQLite's bound-parameter limit and keep each row's values together.
+    w = RequestLogWriter(db_path, batch_size=MAX_BATCH_SIZE)
+    for n in range(MAX_BATCH_SIZE):
+        assert w.submit(make_entry(n, status_code=200 + n % 300, latency_ms=n / 4))
+
+    await w.start()
+    await w.stop()
+
+    assert w.written == MAX_BATCH_SIZE
+    rows = await fetch_all(
+        db_path,
+        "SELECT client_id, status_code, latency_ms FROM request_logs ORDER BY id",
+    )
+    assert rows == [
+        (f"api:client_{n}", 200 + n % 300, n / 4) for n in range(MAX_BATCH_SIZE)
+    ]
+
+
 # --- Back-pressure: full queue ----------------------------------------------
 
 
@@ -240,17 +261,17 @@ async def test_idle_writer_stops_promptly(db_path):
 async def test_failed_batch_is_dropped_and_writer_keeps_going(
     writer, db_path, caplog
 ):
-    real_executemany = writer._db.executemany
+    real_execute = writer._db.execute
     calls = 0
 
-    async def fail_first_time(sql, rows):
+    async def fail_first_time(sql, values):
         nonlocal calls
         calls += 1
         if calls == 1:
             raise aiosqlite.OperationalError("database is locked")
-        return await real_executemany(sql, rows)
+        return await real_execute(sql, values)
 
-    writer._db.executemany = fail_first_time
+    writer._db.execute = fail_first_time
 
     with caplog.at_level(logging.ERROR, logger="gateway.log_writer"):
         writer.submit(make_entry(1))
@@ -274,6 +295,7 @@ async def test_failed_batch_is_dropped_and_writer_keeps_going(
     {"max_queue_size": 0},
     {"max_queue_size": -1},
     {"batch_size": 0},
+    {"batch_size": 4096},   # 4096 rows x 8 values > SQLite's 32,766 limit
 ])
 def test_invalid_settings_are_rejected(db_path, kwargs):
     with pytest.raises(ValueError):

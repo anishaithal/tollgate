@@ -1,0 +1,19 @@
+[2026-12-21 02:16:14,962] Anishs-MacBook-Air/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-21 02:16:14,963] Anishs-MacBook-Air/INFO/locust.main: Run time limit set to 60 seconds
+[2026-12-21 02:16:14,963] Anishs-MacBook-Air/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
+[2026-12-21 02:16:14,964] Anishs-MacBook-Air/INFO/locust.runners: All users spawned: {"GatewayUser": 50} (50 total users)
+[2026-12-21 02:17:14,874] Anishs-MacBook-Air/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-21 02:17:14,892] Anishs-MacBook-Air/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      /products                                                                     421738     0(0.00%) |      7       1      35      7 | 7037.76        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                    421738     0(0.00%) |      7       1      35      7 | 7037.76        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      /products                                                                               7      7      8      8      9      9     10     11     17     22     35 421738
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                              7      7      8      8      9      9     10     11     17     22     35 421738
+

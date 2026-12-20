@@ -145,82 +145,164 @@ client, Redis connection and request-log writer. Rate-limit state is
 shared because it lives in Redis, and every worker writes to the same
 SQLite log file (WAL mode, one connection per process).
 
-Two fixes were needed before this was reliable:
+Three fixes were needed before this was reliable. Each was found by a
+test or a load run, not by inspection.
 
 1. **Start-up lock race.** Workers that start together all try to switch
    a new database to WAL. Each holds a shared lock while asking for an
-   exclusive one; waiting could deadlock, so SQLite fails the losers at
+   exclusive one. Waiting could deadlock, so SQLite fails the losers at
    once with `database is locked`, and `busy_timeout` never applies. In a
    probe, 25 of 40 concurrent worker starts crashed. `init_db` now
    retries from a fresh connection with a short random backoff (40 of 40
    starts succeed), and does its schema work inside `BEGIN IMMEDIATE`.
    Covered by `tests/test_multiprocess_logging.py`, which starts real
    processes.
-2. **Log entries dropped under heavy load.** With 2 and 4 workers at
-   7,000-11,000 rejected requests/s, every run lost log entries because
-   the writer's queue filled: 837 to 30,125 per 60 s run
-   (`loadtests/results/workers_batch100/`). SQLite was not the limit: 4
-   processes writing flat out managed about 280,000 rows/s, with no
-   failures. The limit was each writer's share of its worker's event
-   loop. A batch costs a few loop round trips, and a saturated loop makes
-   those slow, so the rows per batch decide whether the writer keeps up.
-   Raising the batch cap from 100 to 1,000 (the writer still only takes
-   what is already queued) removed the drops: 0 in all 8 runs since
-   (`loadtests/results/workers_batch1000_check/` and `workers/`).
+2. **Log entries dropped under heavy load: batch size.** With 2 and 4
+   workers at 7,000-11,000 rejected requests/s, every run lost log
+   entries because the writer's queue filled: 837 to 30,125 per 60 s run
+   (`loadtests/results/workers_batch100/`). Raising the batch cap from 100
+   to 1,000 helped (0 drops in the next 8 benchmark runs) but did not fix
+   the cause. The first 2-worker correctness run still lost 1,338 entries
+   (`loadtests/results/correctness_executemany/w2/`).
+3. **The cause: the GIL.** SQLite was never the limit: 4 processes
+   writing flat out managed about 280,000 rows/s. But aiosqlite runs
+   SQLite on its own thread, and that thread needs the GIL back after
+   every statement it executes. `executemany` executes once per row.
+   When the event-loop thread is saturated with requests, each hand-back
+   can wait a full GIL switch interval (5 ms). A benchmark with a busy
+   event loop:
+
+   | Write method | Idle event loop | Busy event loop |
+   |---|---:|---:|
+   | `executemany`, 1,000 rows | 648,862 rows/s | 509 rows/s |
+   | one multi-row `INSERT`, 1,000 rows | 873,142 rows/s | 5,351 rows/s |
+
+   The writer now sends each batch as a single multi-row `INSERT` (at
+   most 4,095 rows, which keeps it under SQLite's 32,766 bound-parameter
+   limit). Since then, all 4 correctness runs and all 6 benchmark runs
+   below dropped 0 entries.
+
+The writer still drops and counts entries if its queue fills, by design:
+a request never waits for the log. What has not been measured is how
+much headroom is left. The busy-loop benchmark, which keeps the event
+loop busier than real traffic does, measured about 5,000 rows/s. The
+heaviest run here reached about 4,600 rejected requests/s per worker
+(the failed 2-worker run, 830,464 requests in 90 s).
 
 ### Results: 50 users, 60 seconds, 2 runs per worker count
 
 Same machine, workload and script as above (`loadtests/run_all.sh 50 60
-<workers>`), runs in the order 1, 2, 4, 4, 2, 1. Raw data in
-`loadtests/results/workers/`.
+<workers>`), runs in the order 1, 2, 4, 4, 2, 1, on the final code. Raw
+data in `loadtests/results/workers/`.
 
 **Requests forwarded to the backend** (`gateway_allowed`):
 
 | Workers | Req/s (run 1 / 2) | Mean req/s | Avg latency | p95 | p99 | Requests | Successful | Failures | Log rows |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 667 / 665 | 666 | 75 ms | 190 / 190 ms | 300 / 290 ms | 39,978 / 39,837 | all | 0 | 40,027 / 39,884 |
-| 2 | 1,302 / 1,377 | 1,339 | 37 ms | 89 / 120 ms | 130 / 200 ms | 77,994 / 82,512 | all | 0 | 78,032 / 82,556 |
-| 4 | 1,856 / 1,952 | 1,904 | 26 ms | 110 / 100 ms | 220 / 190 ms | 111,201 / 116,976 | all | 0 | 111,220 / 116,996 |
+| 1 | 642 / 625 | 634 | 79 ms | 200 / 210 ms | 310 / 320 ms | 38,476 / 37,435 | all | 0 | 38,522 / 37,484 |
+| 2 | 1,449 / 1,288 | 1,368 | 37 ms | 120 / 97 ms | 200 / 150 ms | 86,813 / 77,167 | all | 0 | 86,859 / 77,212 |
+| 4 | 1,880 / 1,713 | 1,797 | 28 ms | 91 / 64 ms | 190 / 100 ms | 112,671 / 102,635 | all | 0 | 112,688 / 102,643 |
 
 **Requests rejected by the limiter** (`gateway_enforced`, real
-`config.json`; all but 129 requests per run were 429s):
+`config.json`; exactly 129 requests per run were allowed, the rest 429):
 
 | Workers | Req/s (run 1 / 2) | Mean req/s | Avg latency | p95 | p99 | Requests | Failures | Log rows |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 5,319 / 5,137 | 5,228 | 9.5 ms | 10 / 10 ms | 15 / 16 ms | 318,734 / 307,814 | 0 | 318,734 / 307,815 |
-| 2 | 7,084 / 7,038 | 7,061 | 7.0 ms | 10 / 9 ms | 11 / 11 ms | 424,500 / 421,738 | 0 | 424,500 / 421,738 |
-| 4 | 8,573 / 8,465 | 8,519 | 5.4 ms | 10 / 13 ms | 12 / 16 ms | 513,754 / 507,013 | 0 | 513,768 / 507,020 |
+| 1 | 5,800 / 5,245 | 5,523 | 9.1 ms | 9 / 10 ms | 13 / 15 ms | 347,533 / 314,152 | 0 | 347,533 / 314,152 |
+| 2 | 7,014 / 7,045 | 7,029 | 7.1 ms | 13 / 10 ms | 14 / 12 ms | 420,176 / 422,144 | 0 | 420,177 / 422,144 |
+| 4 | 8,196 / 8,349 | 8,272 | 5.6 ms | 13 / 9 ms | 15 / 12 ms | 490,889 / 500,231 | 0 | 490,897 / 500,234 |
 
-The backend-only baseline stayed at 9,959-10,288 req/s across all six
+The backend-only baseline stayed at 9,910-10,348 req/s across all six
 runs, so the backend was never the bottleneck.
 
 Failure rate was 0% in every run. "Successful" counts 200 and 429 as
-success, as before. Log rows are never fewer than Locust's count; a few
-more is normal, as Locust stops counting while some requests are still
-in flight, and those are still logged.
+success, as before. Log rows are never fewer than Locust's count. A few
+more is normal: Locust stops counting while some requests are still in
+flight, and the gateway still logs them.
 
 ### Reading the numbers
 
 - **Forwarding scales well to 2 workers and less well to 4.** Mean
-  throughput rose 2.0x with 2 workers and 2.9x with 4, and average
-  latency fell from 75 ms to 26 ms. Each worker has its own httpx pool,
+  throughput rose 2.2x with 2 workers and 2.8x with 4, and average
+  latency fell from 79 ms to 28 ms. Each worker has its own httpx pool,
   so the httpx slowdown at high concurrency (above) is split across
-  processes.
-- **4-worker tail latency is uneven.** The median fell to 6-8 ms but p99
-  is 190-220 ms and the maximum reached 1.3 s. One plausible cause:
-  Locust's 50 keep-alive connections are shared among workers when they
-  connect and stay there, and a live check showed 13/14/9/14 connections
-  across 4 workers. This was not investigated further.
-- **Run-to-run variation is real.** An identical 4-worker run made just
-  before this set (`workers_batch1000_check/`) measured 2,217 req/s
-  forwarding. Earlier batch-100 runs
-  measured 2,149-2,211. All of this ran on a fanless laptop under
-  sustained load for about an hour, so treat differences under about 15%
-  as noise.
+  processes. Locust, the backend, Redis and the gateway workers share 10
+  cores, so 4 workers do not get 4 cores to themselves.
+- **4-worker tail latency varies from run to run.** p99 was 190 ms in one
+  run and 100 ms in the other, and earlier 4-worker runs reached a 1.3 s
+  maximum. One plausible cause: Locust's 50 keep-alive connections are
+  shared among workers when they connect and stay there, and a live check
+  showed 13/14/9/14 connections across 4 workers. This was not
+  investigated further.
+- **Run-to-run variation is real.** Across all 4-worker forwarding runs
+  in this work (the two above, two in `workers_executemany/`, one in
+  `workers_batch1000_check/`, two in `workers_batch100/`), throughput
+  ranged from 1,713 to 2,217 req/s on the same workload. Everything ran
+  on a fanless laptop under sustained load for hours. That range is
+  about 30%, so treat smaller differences as noise.
 - **The 4-worker rejection numbers are capped by Locust, not the
   gateway.** Locust warned that its own CPU passed 90% in both 4-worker
-  enforced runs. Locust, backend, Redis and the gateway workers share 10
-  cores, so 8,500 req/s is a lower bound for the gateway.
+  enforced runs, so 8,300 req/s is a lower bound for the gateway.
+
+## Correctness under load with multiple workers
+
+`loadtests/run_correctness.sh <workers>` runs two clients (`client_a`
+and `client_b`, 25 Locust users each) for 90 s against three routes, one
+per algorithm, with the real `config.json`. Then
+`loadtests/check_correctness.py` checks the gateway's own log against
+the exact limits:
+
+| Route | Algorithm | Check, per client |
+|---|---|---|
+| `/products` | token bucket, 10 + 2/s | by any time *t*, allowed requests <= 10 + 2 x (*t* - first request) |
+| `/search` | fixed window, 30 / 60 s | allowed requests in each Redis-time window <= 30 |
+| `/login` | sliding window, 5 / 60 s | for every allowed request, allowed requests in the 60 s before it <= 5 |
+
+The log stores when each response finished and how long it took, so the
+limiter decided somewhere in that interval. The checker always uses the
+end of the interval that favours passing. It can miss a fraction of a
+token but never reports a false violation. Its unit tests
+(`tests/test_check_correctness.py`) confirm it catches one extra request
+for each algorithm.
+
+It also checks that only the two clients appear, that every row names
+the policy for its route, and that each client's log rows per route are
+at least Locust's count.
+
+**Results** (raw reports in `loadtests/results/correctness/`):
+
+| Workers | Requests | Rate | Failures | Each client: `/products` / `/search` / `/login` allowed | Log rows vs Locust | All checks |
+|---:|---:|---:|---:|---|---|---|
+| 1 | 517,144 | ~5,700/s | 0 | 189 / 90 / 10 | +1 | pass |
+| 2 | 777,920 | ~8,600/s | 0 | 189 / 60 / 10 | +2 | pass |
+| 2 | 754,289 | ~8,400/s | 0 | 189 / 60 / 10 | +0 | pass |
+| 4 | 881,050 | ~9,800/s | 0 | 189 / 60 / 10 | +9 | pass |
+
+What this shows:
+
+- **Limits and Redis atomicity.** Up to 4 processes, sharing 50
+  connections (about 12 each with 4 workers), raced on the same Redis
+  keys at close to 10,000 requests/s. No client was ever allowed more
+  than its limit:
+  - the token bucket never got ahead of its refill (the closest it came
+    was 0.01 tokens short)
+  - the fixed window allowed 30 per window: 60 when a run touched two
+    windows, 90 when it touched three
+  - the sliding window allowed 5, then 5 more once the first ones were
+    60 s old
+
+  If the Lua scripts were not atomic, two workers could both read "one
+  token left" and both allow a request. The token-bucket check would
+  show that as a count above the ceiling.
+- **Client isolation.** Both clients got their full budget on every
+  route, 189 each on `/products` against a ceiling of 189.7, even
+  though they sent different volumes. Neither used up the other's.
+- **Logging.** Every request Locust counted is in the log, with the
+  right client and policy.
+
+The first 2-worker run, before fix 3 above, passed every limit check
+but lost 1,338 log entries (`loadtests/results/correctness_executemany/`).
+That is how the GIL problem was found.
 
 ## Reproducing
 
@@ -228,6 +310,7 @@ in flight, and those are still logged.
 redis-server &                       # Redis on localhost:6379
 loadtests/run_all.sh 50 60           # writes loadtests/results/
 loadtests/run_all.sh 50 60 4         # same, gateway with 4 uvicorn workers
+loadtests/run_correctness.sh 4        # correctness check, 4 workers, 90 s
 ```
 
 Probe (backend running on port 8001):

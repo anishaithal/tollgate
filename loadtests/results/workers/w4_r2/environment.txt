@@ -1,4 +1,4 @@
-date: 2026-12-20T20:40:49Z
+date: 2026-12-20T21:56:57Z
 users: 50, duration: 60s, spawn rate: 50/s
 machine: Apple M5, 10 logical CPUs, 16 GB RAM
 os: Darwin 27.2.0

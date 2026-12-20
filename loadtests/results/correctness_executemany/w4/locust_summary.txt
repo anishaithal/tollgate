@@ -1,0 +1,31 @@
+[2026-12-21 03:02:06,920] Anishs-MacBook-Air/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-21 03:02:06,922] Anishs-MacBook-Air/INFO/locust.main: Run time limit set to 90 seconds
+[2026-12-21 03:02:06,923] Anishs-MacBook-Air/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
+[2026-12-21 03:02:06,923] Anishs-MacBook-Air/INFO/locust.runners: All users spawned: {"ClientAUser": 25, "ClientBUser": 25} (50 total users)
+[2026-12-21 03:02:26,924] Anishs-MacBook-Air/WARNING/root: CPU usage above 90%! This may constrain your throughput and may even give inconsistent response time measurements! See https://docs.locust.io/en/stable/running-distributed.html for how to distribute the load over multiple CPU cores or machines
+[2026-12-21 03:03:36,786] Anishs-MacBook-Air/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-21 03:03:36,804] Anishs-MacBook-Air/WARNING/locust.runners: CPU usage was too high at some point during the test! See https://docs.locust.io/en/stable/running-distributed.html for how to distribute the load over multiple CPU cores or machines
+[2026-12-21 03:03:36,804] Anishs-MacBook-Air/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      client_a /login                                                               215265     0(0.00%) |      3       0      31      3 | 2395.08        0.00
+GET      client_a /products                                                            214789     0(0.00%) |      3       0      36      3 | 2389.79        0.00
+GET      client_a /search                                                              216067     0(0.00%) |      3       0      31      3 | 2404.01        0.00
+GET      client_b /login                                                               163393     0(0.00%) |      4       0      32      4 | 1817.95        0.00
+GET      client_b /products                                                            163204     0(0.00%) |      4       0      39      4 | 1815.84        0.00
+GET      client_b /search                                                              163205     0(0.00%) |      4       0      35      4 | 1815.85        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                   1135923     0(0.00%) |      3       0      39      3 | 12638.52        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      client_a /login                                                                         3      3      4      4      5      5      7      8     12     18     31 215265
+GET      client_a /products                                                                      3      3      4      4      5      5      7      8     12     17     36 214789
+GET      client_a /search                                                                        3      3      4      4      5      5      7      8     12     19     31 216067
+GET      client_b /login                                                                         4      5      5      5      6      7      8      9     14     20     32 163393
+GET      client_b /products                                                                      4      5      5      5      6      7      8      9     14     20     39 163204
+GET      client_b /search                                                                        4      5      5      5      6      7      8      9     15     23     35 163205
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                              3      4      4      5      5      6      7      9     13     19     39 1135923
+

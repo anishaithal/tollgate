@@ -25,13 +25,21 @@ from gateway.request_logger import init_db, resolve_db_path
 
 logger = logging.getLogger(__name__)
 
-INSERT_SQL = """
-    INSERT INTO request_logs (
-        timestamp, client_id, method, path,
-        status_code, allowed, latency_ms, policy
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-"""
+COLUMNS = (
+    "timestamp", "client_id", "method", "path",
+    "status_code", "allowed", "latency_ms", "policy",
+)
+INSERT_PREFIX = f"INSERT INTO request_logs ({', '.join(COLUMNS)}) VALUES "
+ROW_PLACEHOLDERS = "(" + ", ".join("?" * len(COLUMNS)) + ")"
+
+# A batch is one multi-row INSERT, so its values must fit SQLite's limit on
+# bound parameters per statement (32,766 since SQLite 3.32).
+MAX_BATCH_SIZE = 32_766 // len(COLUMNS)
+
+
+def insert_sql(rows: int) -> str:
+    """INSERT ... VALUES (?, ...), (?, ...), ... for `rows` rows."""
+    return INSERT_PREFIX + ", ".join([ROW_PLACEHOLDERS] * rows)
 
 # Warn on the first dropped entry, then once per this many, so a
 # sustained overload does not flood the application log as well.
@@ -69,14 +77,18 @@ class RequestLogWriter:
     batch_size is a cap, not a target: the writer takes whatever is already
     queued, up to batch_size, so at low traffic batches stay small.
 
-    Why 1000: every batch costs a few trips through the event loop (queue
-    get, then INSERT and COMMIT on aiosqlite's thread). When the loop is
-    saturated with requests those trips slow down, so the rows written per
-    trip decide whether the writer keeps up. With 2-4 uvicorn workers at
-    ~10k rejected requests/s, a cap of 100 let the queue fill and drop up
-    to 30,125 entries in a 60 s run; 1000 dropped none. SQLite itself was
-    not the limit (4 processes wrote ~280k rows/s at a cap of 100). See
-    docs/load_test_results.md.
+    Why one multi-row INSERT per batch, not executemany: aiosqlite runs
+    SQLite on its own thread, and that thread needs the GIL back after
+    every statement it steps. executemany steps once per row. When the
+    event loop thread is saturated with requests, each hand-back can wait
+    a whole GIL switch interval (5 ms), so executemany fell from ~650,000
+    rows/s to ~500 rows/s in a busy-loop benchmark; one INSERT per batch
+    kept ~5,000. Under ~10k rejected requests/s across 2-4 uvicorn workers
+    that difference decided whether the queue filled and entries were
+    dropped. SQLite itself was never the limit.
+
+    Why a cap of 1000: fewer, larger batches mean fewer of those hand-backs
+    when the writer has fallen behind. See docs/load_test_results.md.
     """
 
     def __init__(
@@ -87,8 +99,8 @@ class RequestLogWriter:
     ):
         if max_queue_size <= 0:
             raise ValueError("max_queue_size must be positive")
-        if batch_size <= 0:
-            raise ValueError("batch_size must be positive")
+        if not 0 < batch_size <= MAX_BATCH_SIZE:
+            raise ValueError(f"batch_size must be between 1 and {MAX_BATCH_SIZE}")
 
         self.db_path = resolve_db_path(db_path)
         self.batch_size = batch_size
@@ -183,11 +195,10 @@ class RequestLogWriter:
                 await self._write(batch)
 
     async def _write(self, batch: list[LogEntry]):
-        """One INSERT per row, one commit per batch."""
+        """One multi-row INSERT and one commit per batch (see class docstring)."""
+        values = [value for entry in batch for value in entry.as_row()]
         try:
-            await self._db.executemany(
-                INSERT_SQL, [entry.as_row() for entry in batch]
-            )
+            await self._db.execute(insert_sql(len(batch)), values)
             await self._db.commit()
             self.written += len(batch)
 

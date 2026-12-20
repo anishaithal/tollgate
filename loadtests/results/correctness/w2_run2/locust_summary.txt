@@ -1,0 +1,29 @@
+[2026-12-21 03:11:12,882] Anishs-MacBook-Air/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-21 03:11:12,883] Anishs-MacBook-Air/INFO/locust.main: Run time limit set to 90 seconds
+[2026-12-21 03:11:12,883] Anishs-MacBook-Air/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
+[2026-12-21 03:11:12,884] Anishs-MacBook-Air/INFO/locust.runners: All users spawned: {"ClientAUser": 25, "ClientBUser": 25} (50 total users)
+[2026-12-21 03:12:42,761] Anishs-MacBook-Air/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-21 03:12:42,776] Anishs-MacBook-Air/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      client_a /login                                                               125800     0(0.00%) |      5       1      35      6 | 1399.48        0.00
+GET      client_a /products                                                            125286     0(0.00%) |      5       2      35      6 | 1393.76        0.00
+GET      client_a /search                                                              126656     0(0.00%) |      5       1      54      6 | 1409.00        0.00
+GET      client_b /login                                                               125790     0(0.00%) |      5       1      35      6 | 1399.37        0.00
+GET      client_b /products                                                            125514     0(0.00%) |      5       1      54      6 | 1396.30        0.00
+GET      client_b /search                                                              125243     0(0.00%) |      5       2      54      6 | 1393.28        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                    754289     0(0.00%) |      5       1      54      6 | 8391.20        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      client_a /login                                                                         6      6      6      6      7      8      9     10     17     26     35 125800
+GET      client_a /products                                                                      6      6      6      6      7      8      9     11     17     30     35 125286
+GET      client_a /search                                                                        6      6      6      6      7      8      9     10     18     35     54 126656
+GET      client_b /login                                                                         6      6      6      6      7      8      9     11     17     28     35 125790
+GET      client_b /products                                                                      6      6      6      6      7      8      9     11     17     29     54 125514
+GET      client_b /search                                                                        6      6      6      6      7      8      9     11     18     35     54 125243
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                              6      6      6      6      7      8      9     11     17     30     54 754289
+

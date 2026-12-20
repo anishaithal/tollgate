@@ -1,0 +1,60 @@
+=== correctness: 2 gateway worker(s), 50 users, 90s
+[2026-12-21 03:03:54,166] Anishs-MacBook-Air/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-21 03:03:54,167] Anishs-MacBook-Air/INFO/locust.main: Run time limit set to 90 seconds
+[2026-12-21 03:03:54,168] Anishs-MacBook-Air/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
+[2026-12-21 03:03:54,168] Anishs-MacBook-Air/INFO/locust.runners: All users spawned: {"ClientAUser": 25, "ClientBUser": 25} (50 total users)
+Request log queue full: dropped 1 entries so far
+Request log queue full: dropped 1001 entries so far
+[2026-12-21 03:05:24,045] Anishs-MacBook-Air/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-21 03:05:24,059] Anishs-MacBook-Air/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      client_a /login                                                               140076     0(0.00%) |      5       1      46      5 | 1558.32        0.00
+GET      client_a /products                                                            140263     0(0.00%) |      5       1      47      5 | 1560.40        0.00
+GET      client_a /search                                                              140049     0(0.00%) |      5       2      58      5 | 1558.02        0.00
+GET      client_b /login                                                               136957     0(0.00%) |      5       2      40      5 | 1523.62        0.00
+GET      client_b /products                                                            136651     0(0.00%) |      5       2      39      5 | 1520.22        0.00
+GET      client_b /search                                                              136468     0(0.00%) |      5       2      62      5 | 1518.18        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                    830464     0(0.00%) |      5       1      62      5 | 9238.78        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      client_a /login                                                                         5      5      6      6      6      6      7      8     14     20     46 140076
+GET      client_a /products                                                                      5      5      6      6      6      6      7      9     14     20     47 140263
+GET      client_a /search                                                                        5      5      6      6      6      6      7      8     16     39     58 140049
+GET      client_b /login                                                                         5      6      6      6      6      6      7      8     14     19     40 136957
+GET      client_b /products                                                                      5      6      6      6      6      6      7      9     14     22     39 136651
+GET      client_b /search                                                                        5      6      6      6      6      6      7      8     16     37     62 136468
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                              5      6      6      6      6      6      7      8     14     31     62 830464
+
+Client ids in the log
+  PASS  only the two load-test clients: ['api:client_a', 'api:client_b']
+
+client_a
+  PASS  /products: policy column is route:/products on all 140,118 rows
+  FAIL  /products: 140,118 log rows for 140,263 requests Locust counted (-145)
+  PASS  /products token bucket: 188 allowed, ceiling 10 + 2/s x elapsed = 189.7; never ahead of the bucket (closest: -0.03 tokens)
+  PASS  /login: policy column is route:/login on all 139,920 rows
+  FAIL  /login: 139,920 log rows for 140,076 requests Locust counted (-156)
+  PASS  /login sliding window: 10 allowed; at most 2 in any 60 s window, limit 5
+  PASS  /search: policy column is route:/search on all 139,888 rows
+  FAIL  /search: 139,888 log rows for 140,049 requests Locust counted (-161)
+  PASS  /search fixed window: 90 allowed across 3 window(s) (per window: 30, 30, 29; 1 on a boundary), limit 30 per window
+
+client_b
+  PASS  /products: policy column is route:/products on all 136,362 rows
+  FAIL  /products: 136,362 log rows for 136,651 requests Locust counted (-289)
+  PASS  /products token bucket: 188 allowed, ceiling 10 + 2/s x elapsed = 189.7; never ahead of the bucket (closest: -0.04 tokens)
+  PASS  /login: policy column is route:/login on all 136,674 rows
+  FAIL  /login: 136,674 log rows for 136,957 requests Locust counted (-283)
+  PASS  /login sliding window: 10 allowed; at most 1 in any 60 s window, limit 5
+  PASS  /search: policy column is route:/search on all 136,164 rows
+  FAIL  /search: 136,164 log rows for 136,468 requests Locust counted (-304)
+  PASS  /search fixed window: 90 allowed across 3 window(s) (per window: 30, 22, 29; 9 on a boundary), limit 30 per window
+
+Totals: 829,126 log rows, 830,464 requests counted by Locust
+
+RESULT: FAIL

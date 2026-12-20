@@ -1,0 +1,28 @@
+Client ids in the log
+  PASS  only the two load-test clients: ['api:client_a', 'api:client_b']
+
+client_a
+  PASS  /products: policy column is route:/products on all 154,992 rows
+  PASS  /products: 154,992 log rows for 154,990 requests Locust counted (+2)
+  PASS  /products token bucket: 189 allowed, ceiling 10 + 2/s x elapsed = 189.7; never ahead of the bucket (closest: -0.01 tokens)
+  PASS  /login: policy column is route:/login on all 154,878 rows
+  PASS  /login: 154,878 log rows for 154,878 requests Locust counted (+0)
+  PASS  /login sliding window: 10 allowed; at most 4 in any 60 s window, limit 5
+  PASS  /search: policy column is route:/search on all 155,348 rows
+  PASS  /search: 155,348 log rows for 155,346 requests Locust counted (+2)
+  PASS  /search fixed window: 60 allowed across 2 window(s) (per window: 30, 29; 1 on a boundary), limit 30 per window
+
+client_b
+  PASS  /products: policy column is route:/products on all 138,348 rows
+  PASS  /products: 138,348 log rows for 138,347 requests Locust counted (+1)
+  PASS  /products token bucket: 189 allowed, ceiling 10 + 2/s x elapsed = 189.7; never ahead of the bucket (closest: -0.04 tokens)
+  PASS  /login: policy column is route:/login on all 138,276 rows
+  PASS  /login: 138,276 log rows for 138,274 requests Locust counted (+2)
+  PASS  /login sliding window: 10 allowed; at most 1 in any 60 s window, limit 5
+  PASS  /search: policy column is route:/search on all 139,217 rows
+  PASS  /search: 139,217 log rows for 139,215 requests Locust counted (+2)
+  PASS  /search fixed window: 60 allowed across 2 window(s) (per window: 30, 26; 4 on a boundary), limit 30 per window
+
+Totals: 881,059 log rows, 881,050 requests counted by Locust
+
+RESULT: all checks passed
