@@ -11,7 +11,7 @@ import time
 import logging
 from gateway.client_identity import load_api_keys, identify_client
 from gateway.auth_guard import AuthFailureGuard
-from gateway.request_logger import init_db, log_request
+from gateway.log_writer import LogEntry, RequestLogWriter
 
 logger = logging.getLogger(__name__)
 
@@ -82,8 +82,17 @@ async def lifespan(app: FastAPI):
                 max_failures=config["auth"]["max_failures"],
                 window_size=config["auth"]["window_size"]
             )
-            await init_db()
-            yield
+            # Creates/migrates the log table, then starts the background
+            # writer that request handlers hand log entries to.
+            log_writer = RequestLogWriter()
+            await log_writer.start()
+            app.state.log_writer = log_writer
+
+            try:
+                yield
+            finally:
+                # Flush queued log entries before the process exits.
+                await log_writer.stop()
 
         finally:
             await redis.aclose()
@@ -102,6 +111,7 @@ async def gateway(path: str, request: Request):
     client_id = "unknown"
     status_code = 500
     allowed = None
+    policy = None
 
     try:
 
@@ -132,7 +142,13 @@ async def gateway(path: str, request: Request):
             await auth_guard.record_failure(ip)
             raise
 
-        result = await request.app.state.policy_manager.allow_request(
+        policy_manager = request.app.state.policy_manager
+
+        # Only set once the request reaches rate limiting; auth failures
+        # are logged with no policy.
+        policy = policy_manager.policy_id_for(request.url.path)
+
+        result = await policy_manager.allow_request(
             request.url.path,
             client_id
         )
@@ -178,14 +194,16 @@ async def gateway(path: str, request: Request):
 
         try:
 
-            await log_request(
+            # Non-blocking: queues the entry for the background writer.
+            request.app.state.log_writer.submit(LogEntry(
                 client_id=client_id,
                 method=request.method,
                 path=request.url.path,
                 status_code=status_code,
                 allowed=allowed,
-                latency_ms=latency_ms
-            )
+                latency_ms=latency_ms,
+                policy=policy
+            ))
 
         except Exception:
 

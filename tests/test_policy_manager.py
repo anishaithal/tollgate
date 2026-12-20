@@ -366,3 +366,36 @@ async def test_changing_algorithm_starts_client_with_fresh_state(
     result = await new.allow_request("/login", client_id)
     assert result.allowed is True
     assert result.remaining == 4
+
+
+# --- Policy IDs (used in Redis keys and request logs) -------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/products", "route:/products"),
+        ("/login", "route:/login"),
+        ("/search", "route:/search"),
+        ("/not-configured", "default"),
+        ("/products/1", "default"),  # matching is exact-path only
+    ],
+)
+async def test_policy_id_for_path(redis_client, path, expected):
+    manager = PolicyManager(redis_client, TEST_CONFIG)
+
+    assert manager.policy_id_for(path) == expected
+
+
+@pytest.mark.asyncio
+async def test_policy_id_matches_redis_key_prefix(redis_client, client_id):
+    # The ID written to the log must be the same one used to scope the
+    # Redis key, so log rows can be matched to rate-limit state.
+    manager = PolicyManager(redis_client, TEST_CONFIG)
+
+    await manager.allow_request("/login", client_id)
+
+    policy_id = manager.policy_id_for("/login")
+    keys = [k async for k in redis_client.scan_iter(f"*{client_id}")]
+    assert keys == [f"rate_limit:sliding_window:{policy_id}:{client_id}"]
