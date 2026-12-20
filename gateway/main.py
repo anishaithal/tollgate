@@ -3,20 +3,17 @@ from fastapi.responses import Response
 from contextlib import asynccontextmanager
 from redis.asyncio import Redis
 import json
-from pathlib import Path
 from gateway.limiters.policy_manager import PolicyManager
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
 import httpx
 import time
 import logging
 from gateway.client_identity import load_api_keys, identify_client
 from gateway.auth_guard import AuthFailureGuard
 from gateway.log_writer import LogEntry, RequestLogWriter
+from gateway.settings import load_settings
 
 logger = logging.getLogger(__name__)
 
-
-BACKEND_URL = "http://127.0.0.1:8001"
 
 HOP_BY_HOP_HEADERS = {
     "connection",
@@ -52,16 +49,19 @@ def filter_headers(headers):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
-    with open(CONFIG_PATH) as file:
+    settings = load_settings()
+    app.state.settings = settings
+
+    with open(settings.config_path) as file:
         config = json.load(file)
 
     async with httpx.AsyncClient(
-        timeout=httpx.Timeout(5.0)
+        timeout=httpx.Timeout(settings.backend_timeout)
     ) as client:
 
         redis = Redis(
-            host="localhost",
-            port=6379,
+            host=settings.redis_host,
+            port=settings.redis_port,
             decode_responses=True
         )
 
@@ -215,7 +215,10 @@ async def forward_request(path: str, request: Request):
 
         response = await client.request(
             method=request.method,
-            url=f"{BACKEND_URL}{path}",
+            # Plain concatenation on purpose: path always starts with "/",
+            # so the request stays on the backend host even for paths like
+            # "//other-host/x" (httpx base_url would treat that as a host).
+            url=f"{request.app.state.settings.backend_url}{path}",
             params=request.query_params,
             content=await request.body(),
             headers=filter_headers(request.headers)
