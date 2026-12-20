@@ -1,0 +1,19 @@
+[2026-12-20 20:29:14,365] Anishs-MacBook-Air/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-20 20:29:14,366] Anishs-MacBook-Air/INFO/locust.main: Run time limit set to 60 seconds
+[2026-12-20 20:29:14,366] Anishs-MacBook-Air/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
+[2026-12-20 20:29:14,367] Anishs-MacBook-Air/INFO/locust.runners: All users spawned: {"GatewayUser": 50} (50 total users)
+[2026-12-20 20:30:14,249] Anishs-MacBook-Air/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-20 20:30:14,261] Anishs-MacBook-Air/INFO/locust.main: Shutting down (exit code 0)
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      /products                                                                      41876     0(0.00%) |     71      15     670     55 |  699.19        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                     41876     0(0.00%) |     71      15     670     55 |  699.19        0.00
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      /products                                                                              55     75     92    100    140    180    230    270    410    540    670  41876
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                             55     75     92    100    140    180    230    270    410    540    670  41876
+
