@@ -1,0 +1,4 @@
+users|rps|median_ms|p95_ms|p99_ms|failures|time_wait_before|time_wait_after
+5|1425|3|4|4|0|246|11
+20|851|18|54|80|0|11|20
+50|709|54|180|260|0|20|64

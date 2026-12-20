@@ -17,6 +17,7 @@ def test_defaults_match_local_development():
 
     assert settings.backend_url == "http://127.0.0.1:8001"
     assert settings.backend_timeout == 5.0
+    assert settings.backend_max_connections == 100
     assert settings.redis_host == "localhost"
     assert settings.redis_port == 6379
     assert settings.config_path == PROJECT_ROOT / "config.json"
@@ -26,6 +27,7 @@ def test_every_setting_can_be_overridden():
     settings = parse_settings({
         "BACKEND_URL": "https://api.internal:9000",
         "BACKEND_TIMEOUT": "2.5",
+        "BACKEND_MAX_CONNECTIONS": "250",
         "REDIS_HOST": "redis.internal",
         "REDIS_PORT": "6380",
         "RATE_LIMIT_CONFIG": "/etc/gateway/policies.json",
@@ -33,6 +35,7 @@ def test_every_setting_can_be_overridden():
 
     assert settings.backend_url == "https://api.internal:9000"
     assert settings.backend_timeout == 2.5
+    assert settings.backend_max_connections == 250
     assert settings.redis_host == "redis.internal"
     assert settings.redis_port == 6380
     assert settings.config_path == Path("/etc/gateway/policies.json")
@@ -61,6 +64,8 @@ def test_empty_value_falls_back_to_default():
         ({"BACKEND_TIMEOUT": "soon"}, "BACKEND_TIMEOUT"),
         ({"BACKEND_TIMEOUT": "0"}, "BACKEND_TIMEOUT"),
         ({"BACKEND_TIMEOUT": "-1"}, "BACKEND_TIMEOUT"),
+        ({"BACKEND_MAX_CONNECTIONS": "many"}, "BACKEND_MAX_CONNECTIONS"),
+        ({"BACKEND_MAX_CONNECTIONS": "0"}, "BACKEND_MAX_CONNECTIONS"),
         ({"REDIS_PORT": "six"}, "REDIS_PORT"),
         ({"REDIS_PORT": "0"}, "REDIS_PORT"),
         ({"REDIS_PORT": "70000"}, "REDIS_PORT"),

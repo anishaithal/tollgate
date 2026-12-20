@@ -111,6 +111,32 @@ Two findings:
    curve, so at high concurrency the HTTP client, not the rate limiter, sets
    the gateway's throughput.
 
+## After the fix: keep every pooled connection alive
+
+The gateway now sets `max_keepalive_connections` equal to
+`max_connections` (`BACKEND_MAX_CONNECTIONS`, default 100). The same
+30-second gateway runs, with `TIME_WAIT` drained before each
+(`loadtests/results/after_pool_fix/`):
+
+| Users | Req/s before | Req/s after | Median / p99 after | Failures | `TIME_WAIT` after the run |
+|---:|---:|---:|---:|---:|---:|
+| 5 | 1,411 | 1,425 | 3 / 4 ms | 0 | 11 |
+| 20 | 838 | 851 | 18 / 80 ms | 0 | 20 |
+| 50 | 693 | 709 | 54 / 260 ms | 0 | 64 |
+
+The port exhaustion is fixed: after the 50-user run 64 sockets were in
+`TIME_WAIT`, against about 16,000 before. Throughput barely changed,
+which fits finding 2: the remaining limit is httpx's own slowdown at high
+concurrency. Raising it would mean a different HTTP client for
+forwarding (for example aiohttp) or more uvicorn workers. That is a
+separate design decision and has not been made.
+
+The 50-user run also showed a second, smaller bug: when Locust stopped, a
+client closed its connection while the gateway was reading the request
+body, and Starlette's `ClientDisconnect` surfaced as an unhandled
+exception. The gateway now logs such requests as 499 ("client closed
+request", nginx's convention) without calling the backend.
+
 ## Reproducing
 
 ```bash

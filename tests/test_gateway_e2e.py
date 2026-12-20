@@ -21,6 +21,7 @@ import aiosqlite
 import httpx
 import pytest
 import pytest_asyncio
+from fastapi import HTTPException
 
 from backend.main import app as backend_app
 from gateway.client_identity import hash_api_key
@@ -363,3 +364,54 @@ async def test_compressed_backend_response_is_readable_by_the_client(gateway):
     assert response.status_code == 200
     assert response.json() == {"compressed": True}
     assert int(response.headers["content-length"]) == len(response.content)
+
+
+# --- Backend connection pool ---------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_backend_pool_keeps_every_connection_alive(tmp_path, monkeypatch):
+    # Regression: httpx keeps only 20 idle connections by default, so above
+    # 20 concurrent requests the gateway churned TCP connections until the
+    # machine ran out of ephemeral ports (see docs/load_test_results.md).
+    monkeypatch.setenv("API_KEY_HASHES", f"pool_check:{hash_api_key('k' * 43)}")
+    monkeypatch.setenv("LOG_DB_PATH", str(tmp_path / "pool.db"))
+    monkeypatch.setenv("BACKEND_MAX_CONNECTIONS", "64")
+
+    async with gateway_app.router.lifespan_context(gateway_app):
+        pool = gateway_app.state.http_client._transport._pool
+
+        assert pool._max_connections == 64
+        assert pool._max_keepalive_connections == 64
+
+
+# --- Client disconnects ----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_client_disconnect_is_logged_as_499_not_a_crash(gateway):
+    # A client that goes away before its request body arrives (e.g. a load
+    # generator stopping) is not a server error. Drive the handler with an
+    # ASGI receive channel that reports a disconnect straight away.
+    from starlette.requests import Request
+    from gateway.main import gateway as gateway_handler
+
+    scope = {
+        "type": "http", "method": "POST", "scheme": "http",
+        "path": "/echo", "raw_path": b"/echo", "query_string": b"",
+        "headers": [(b"x-api-key", gateway.keys["alpha"].encode())],
+        "client": (gateway.ip, 50000), "server": ("gateway.test", 80),
+        "app": gateway_app,
+    }
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    with pytest.raises(HTTPException) as exc_info:
+        await gateway_handler("echo", Request(scope, receive))
+
+    assert exc_info.value.status_code == 499
+    assert gateway.backend.requests == []
+
+    rows = await gateway.logged_rows()
+    assert [(r["path"], r["status_code"]) for r in rows] == [("/echo", 499)]

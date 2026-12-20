@@ -21,6 +21,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS = {
     "BACKEND_URL": "http://127.0.0.1:8001",
     "BACKEND_TIMEOUT": "5.0",
+    "BACKEND_MAX_CONNECTIONS": "100",
     "REDIS_HOST": "localhost",
     "REDIS_PORT": "6379",
     "RATE_LIMIT_CONFIG": str(PROJECT_ROOT / "config.json"),
@@ -31,6 +32,7 @@ DEFAULTS = {
 class Settings:
     backend_url: str
     backend_timeout: float
+    backend_max_connections: int
     redis_host: str
     redis_port: int
     config_path: Path
@@ -60,6 +62,13 @@ def parse_settings(env: dict) -> Settings:
         raise ValueError("BACKEND_TIMEOUT must be positive")
 
     try:
+        backend_max_connections = int(_get(env, "BACKEND_MAX_CONNECTIONS"))
+    except ValueError:
+        raise ValueError("BACKEND_MAX_CONNECTIONS must be an integer") from None
+    if backend_max_connections < 1:
+        raise ValueError("BACKEND_MAX_CONNECTIONS must be at least 1")
+
+    try:
         redis_port = int(_get(env, "REDIS_PORT"))
     except ValueError:
         raise ValueError("REDIS_PORT must be an integer") from None
@@ -69,6 +78,7 @@ def parse_settings(env: dict) -> Settings:
     return Settings(
         backend_url=backend_url,
         backend_timeout=backend_timeout,
+        backend_max_connections=backend_max_connections,
         redis_host=_get(env, "REDIS_HOST"),
         redis_port=redis_port,
         config_path=Path(_get(env, "RATE_LIMIT_CONFIG")),

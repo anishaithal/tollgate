@@ -1,5 +1,6 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
+from starlette.requests import ClientDisconnect
 from contextlib import asynccontextmanager
 from redis.asyncio import Redis
 import json
@@ -69,8 +70,18 @@ async def lifespan(app: FastAPI):
     with open(settings.config_path) as file:
         config = json.load(file)
 
+    # Keep as many idle connections as may be in use at once. httpx's
+    # default keeps only 20: above 20 concurrent requests, every extra one
+    # opened and closed its own TCP connection, which exhausted the
+    # machine's ephemeral ports under load (docs/load_test_results.md).
+    limits = httpx.Limits(
+        max_connections=settings.backend_max_connections,
+        max_keepalive_connections=settings.backend_max_connections
+    )
+
     async with httpx.AsyncClient(
-        timeout=httpx.Timeout(settings.backend_timeout)
+        timeout=httpx.Timeout(settings.backend_timeout),
+        limits=limits
     ) as client:
 
         redis = Redis(
@@ -223,7 +234,21 @@ async def gateway(path: str, request: Request):
 
             logger.exception("Failed to save request log")
 
+# Not an official HTTP status: nginx's convention for "client closed the
+# connection before the response". Only ever seen in logs; the client is
+# gone, so nothing is actually sent back.
+CLIENT_CLOSED_REQUEST = 499
+
+
 async def forward_request(path: str, request: Request):
+    try:
+        body = await request.body()
+    except ClientDisconnect:
+        raise HTTPException(
+            status_code=CLIENT_CLOSED_REQUEST,
+            detail="Client closed request"
+        )
+
     try:
         client = request.app.state.http_client
 
@@ -234,7 +259,7 @@ async def forward_request(path: str, request: Request):
             # "//other-host/x" (httpx base_url would treat that as a host).
             url=f"{request.app.state.settings.backend_url}{path}",
             params=request.query_params,
-            content=await request.body(),
+            content=body,
             headers=filter_headers(request.headers)
         )
 
