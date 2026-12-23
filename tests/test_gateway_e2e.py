@@ -415,3 +415,16 @@ async def test_client_disconnect_is_logged_as_499_not_a_crash(gateway):
 
     rows = await gateway.logged_rows()
     assert [(r["path"], r["status_code"]) for r in rows] == [("/echo", 499)]
+
+
+# --- No unauthenticated routes ---------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+@pytest.mark.asyncio
+async def test_fastapi_builtin_pages_do_not_bypass_the_gateway(gateway, path):
+    # FastAPI serves these itself by default, ahead of the catch-all route,
+    # which would skip authentication, rate limiting and logging.
+    response = await gateway.client.get(path)
+
+    assert response.status_code == 401

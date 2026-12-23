@@ -122,7 +122,10 @@ async def lifespan(app: FastAPI):
         finally:
             await redis.aclose()
 
-app = FastAPI(lifespan=lifespan)
+# openapi_url=None also turns off /docs and /redoc. FastAPI would answer all
+# three itself, before the catch-all route below, with no API key, rate limit
+# or log entry, and would hide the backend's own pages at those paths.
+app = FastAPI(lifespan=lifespan, openapi_url=None)
 
 
 @app.api_route(
