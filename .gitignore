@@ -28,3 +28,11 @@ __pycache__/
 
 .claude/
 CLAUDE.md
+
+# Load-test output that is empty, redundant with the stats CSV, or carries
+# the machine's hostname. locust_stats.csv, outcomes and reports are kept.
+loadtests/results/**/*_failures.csv
+loadtests/results/**/*_exceptions.csv
+loadtests/results/**/*_stats_history.csv
+loadtests/results/**/locust_summary.txt
+loadtests/results/**/*console.txt

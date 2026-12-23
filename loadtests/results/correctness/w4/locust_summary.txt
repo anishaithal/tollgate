@@ -1,11 +1,11 @@
-[2026-12-21 03:13:00,052] Anishs-MacBook-Air/INFO/locust.main: Starting Locust 2.48.0
-[2026-12-21 03:13:00,054] Anishs-MacBook-Air/INFO/locust.main: Run time limit set to 90 seconds
-[2026-12-21 03:13:00,054] Anishs-MacBook-Air/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
-[2026-12-21 03:13:00,055] Anishs-MacBook-Air/INFO/locust.runners: All users spawned: {"ClientAUser": 25, "ClientBUser": 25} (50 total users)
-[2026-12-21 03:13:20,056] Anishs-MacBook-Air/WARNING/root: CPU usage above 90%! This may constrain your throughput and may even give inconsistent response time measurements! See https://docs.locust.io/en/stable/running-distributed.html for how to distribute the load over multiple CPU cores or machines
-[2026-12-21 03:14:29,917] Anishs-MacBook-Air/INFO/locust.main: --run-time limit reached, shutting down
-[2026-12-21 03:14:29,937] Anishs-MacBook-Air/WARNING/locust.runners: CPU usage was too high at some point during the test! See https://docs.locust.io/en/stable/running-distributed.html for how to distribute the load over multiple CPU cores or machines
-[2026-12-21 03:14:29,937] Anishs-MacBook-Air/INFO/locust.main: Shutting down (exit code 0)
+[2026-12-21 03:13:00,052] localhost/INFO/locust.main: Starting Locust 2.48.0
+[2026-12-21 03:13:00,054] localhost/INFO/locust.main: Run time limit set to 90 seconds
+[2026-12-21 03:13:00,054] localhost/INFO/locust.runners: Ramping to 50 users at a rate of 50.00 per second
+[2026-12-21 03:13:00,055] localhost/INFO/locust.runners: All users spawned: {"ClientAUser": 25, "ClientBUser": 25} (50 total users)
+[2026-12-21 03:13:20,056] localhost/WARNING/root: CPU usage above 90%! This may constrain your throughput and may even give inconsistent response time measurements! See https://docs.locust.io/en/stable/running-distributed.html for how to distribute the load over multiple CPU cores or machines
+[2026-12-21 03:14:29,917] localhost/INFO/locust.main: --run-time limit reached, shutting down
+[2026-12-21 03:14:29,937] localhost/WARNING/locust.runners: CPU usage was too high at some point during the test! See https://docs.locust.io/en/stable/running-distributed.html for how to distribute the load over multiple CPU cores or machines
+[2026-12-21 03:14:29,937] localhost/INFO/locust.main: Shutting down (exit code 0)
 Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
 --------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
 GET      client_a /login                                                               154878     0(0.00%) |      4       0      37      4 | 1723.18        0.00

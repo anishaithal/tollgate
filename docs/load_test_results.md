@@ -1,8 +1,12 @@
 # Load test results
 
-Measured on 2026-12-20. Every number below comes from a run whose raw
-output is in `loadtests/results/` (full runs) or can be reproduced with the
-commands shown. Nothing here is estimated.
+Measured on 2026-12-20 and 2026-12-21. The full runs have their Locust
+statistics and request-log counts in `loadtests/results/`; the httpx and
+log-write probes can be rerun with the commands at the end. Three figures
+came from one-off checks whose scripts were not kept: the 25-of-40 worker
+start-up crashes, the ~280,000 rows/s with 4 writer processes, and the
+connections per worker. The 5- and 20-user sweep "before" figures were also
+not saved as raw files. Nothing here is estimated.
 
 ## Setup
 
@@ -170,7 +174,7 @@ test or a load run, not by inspection.
    every statement it executes. `executemany` executes once per row.
    When the event-loop thread is saturated with requests, each hand-back
    can wait a full GIL switch interval (5 ms). A benchmark with a busy
-   event loop:
+   event loop (`loadtests/log_write_probe.py`):
 
    | Write method | Idle event loop | Busy event loop |
    |---|---:|---:|
@@ -310,7 +314,7 @@ That is how the GIL problem was found.
 redis-server &                       # Redis on localhost:6379
 loadtests/run_all.sh 50 60           # writes loadtests/results/
 loadtests/run_all.sh 50 60 4         # same, gateway with 4 uvicorn workers
-loadtests/run_correctness.sh 4        # correctness check, 4 workers, 90 s
+loadtests/run_correctness.sh 4       # correctness check, 4 workers, 90 s
 ```
 
 Probe (backend running on port 8001):
@@ -318,4 +322,10 @@ Probe (backend running on port 8001):
 ```bash
 python loadtests/httpx_pool_probe.py 50 20
 python loadtests/httpx_pool_probe.py 50 50
+```
+
+Log-write probe (needs nothing else running):
+
+```bash
+python loadtests/log_write_probe.py
 ```
